@@ -151,6 +151,7 @@ camera.position.set(0, playerHeight, 0);
 
 // ─── Controls ─────────────────────────────────────────────────
 const controls = new PointerLockControls(camera, document.body);
+controls.pointerSpeed = 0.7; // Slightly reduced look sensitivity for smoother feel
 const blocker = document.getElementById('blocker');
 blocker.addEventListener('click', () => controls.lock());
 controls.addEventListener('lock', () => { blocker.style.display = 'none'; });
@@ -212,7 +213,7 @@ scene.add(ambientLight);
 const sunLight = new THREE.DirectionalLight(0xffeedd, 2.0);
 sunLight.position.set(50, 80, 30);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.near = 0.5;
 sunLight.shadow.camera.far = 250;
 sunLight.shadow.camera.left = -80;
@@ -373,7 +374,7 @@ function createTree(x, z) {
 }
 
 const treePositions = [];
-for (let i = 0; i < 80; i++) {
+for (let i = 0; i < 50; i++) {
   let x, z, ok;
   do {
     x = (Math.random() - 0.5) * 160;
@@ -732,7 +733,7 @@ const direction = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.1);
   const time = clock.elapsedTime;
 
   // FPS
@@ -824,6 +825,7 @@ function animate() {
   // Player movement
   if (controls.isLocked) {
     const speed = 12;
+    const smoothFactor = 1 - Math.pow(0.001, dt);
     direction.set(0, 0, 0);
     if (moveF.forward) direction.z -= 1;
     if (moveF.backward) direction.z += 1;
@@ -831,11 +833,24 @@ function animate() {
     if (moveF.right) direction.x += 1;
     direction.normalize();
 
-    const euler = new THREE.Euler(0, camera.rotation.y, 0, 'YXZ');
-    const moveVec = direction.clone().applyEuler(euler);
+    // Use camera's actual world direction (robust, no Euler guessing)
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
 
-    velocity.x = moveVec.x * speed;
-    velocity.z = moveVec.z * speed;
+    const right = new THREE.Vector3();
+    right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+    // Combine: forward/back along forward, left/right along right
+    const strafe = direction.x * 0.8;
+    const moveZ = direction.z;
+    const targetVX = (right.x * strafe + forward.x * moveZ) * speed;
+    const targetVZ = (right.z * strafe + forward.z * moveZ) * speed;
+
+    // Smooth acceleration/deceleration (lerp)
+    velocity.x += (targetVX - velocity.x) * smoothFactor;
+    velocity.z += (targetVZ - velocity.z) * smoothFactor;
 
     // Gravity / Jump
     jumpVel -= 20 * dt;
