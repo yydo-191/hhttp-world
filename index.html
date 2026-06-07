@@ -122,8 +122,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 1000);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = false; // disabled for performance
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.2;
@@ -274,7 +274,7 @@ function getTerrainY(x, z) {
 }
 
 // ─── Water ────────────────────────────────────────────────────
-const waterGeo = new THREE.PlaneGeometry(80, 40, 64, 64);
+const waterGeo = new THREE.PlaneGeometry(80, 40, 32, 32);
 waterGeo.rotateX(-Math.PI / 2);
 const waterMat = new THREE.MeshStandardMaterial({
   color: 0x2277aa, roughness: 0.1, metalness: 0.6,
@@ -374,7 +374,7 @@ function createTree(x, z) {
 }
 
 const treePositions = [];
-for (let i = 0; i < 50; i++) {
+for (let i = 0; i < 30; i++) {
   let x, z, ok;
   do {
     x = (Math.random() - 0.5) * 160;
@@ -482,7 +482,7 @@ for (let i = 0; i < 12; i++) {
 }
 
 // ─── Fireflies ────────────────────────────────────────────────
-const fireflyCount = 150;
+const fireflyCount = 40;
 const fireflyGeo = new THREE.BufferGeometry();
 const fireflyPositions = new Float32Array(fireflyCount * 3);
 const fireflyColors = new Float32Array(fireflyCount * 3);
@@ -542,7 +542,7 @@ const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
 scene.add(fireflies);
 
 // ─── Dust Particles ───────────────────────────────────────────
-const dustCount = 500;
+const dustCount = 150;
 const dustGeo = new THREE.BufferGeometry();
 const dustPos = new Float32Array(dustCount * 3);
 for (let i = 0; i < dustCount; i++) {
@@ -730,6 +730,8 @@ window.addEventListener('resize', () => {
 // ─── Main Loop ────────────────────────────────────────────────
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
+const _tmpForward = new THREE.Vector3();
+const _tmpRight = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
@@ -827,26 +829,23 @@ function animate() {
     const speed = 12;
     const smoothFactor = 1 - Math.pow(0.001, dt);
     direction.set(0, 0, 0);
-    if (moveF.forward) direction.z -= 1;
-    if (moveF.backward) direction.z += 1;
+    // W→forward (move along camera facing), S→backward
+    if (moveF.forward) direction.z += 1;
+    if (moveF.backward) direction.z -= 1;
     if (moveF.left) direction.x -= 1;
     if (moveF.right) direction.x += 1;
     direction.normalize();
 
-    // Use camera's actual world direction (robust, no Euler guessing)
-    const forward = new THREE.Vector3();
-    camera.getWorldDirection(forward);
-    forward.y = 0;
-    forward.normalize();
+    // Reuse vectors (created once outside loop) — camera facing direction
+    _tmpForward.setFromMatrixColumn(camera.matrixWorld, 2);
+    _tmpForward.y = 0;
+    _tmpForward.normalize();
+    _tmpRight.set(-_tmpForward.z, 0, _tmpForward.x); // perpendicular
 
-    const right = new THREE.Vector3();
-    right.crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-
-    // Combine: forward/back along forward, left/right along right
     const strafe = direction.x * 0.8;
     const moveZ = direction.z;
-    const targetVX = (right.x * strafe + forward.x * moveZ) * speed;
-    const targetVZ = (right.z * strafe + forward.z * moveZ) * speed;
+    const targetVX = (_tmpRight.x * strafe + _tmpForward.x * moveZ) * speed;
+    const targetVZ = (_tmpRight.z * strafe + _tmpForward.z * moveZ) * speed;
 
     // Smooth acceleration/deceleration (lerp)
     velocity.x += (targetVX - velocity.x) * smoothFactor;
